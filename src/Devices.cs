@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -16,10 +16,11 @@ public enum Freshness { Current, Unknown, Stale }
 public class Device {
  public AudioKind AudioType;public string ContainerId;public string Id, Name, Connection="连接方式未知", Category="Other", Source="无可用协议", Reason="该设备已连接，但未提供可读取的电量信息";
  public BatteryKind Kind=BatteryKind.Unavailable; public DeviceState State=DeviceState.Online; public Freshness Freshness=Freshness.Unknown;
- public QueryOutcome Outcome=QueryOutcome.Unmatched;public int Percent, Level, LevelCount; public string LevelLabel; public DateTime? ReadTimestamp; public bool Charging; public bool ConfirmedConnected;
- public string Status { get { if(State==DeviceState.Disconnected)return "未连接"; if(State==DeviceState.Sleeping)return "状态未知"; if(State==DeviceState.Reading)return "读取中"; if(Kind==BatteryKind.EstimatedPercent)return Percent+"%";if(Kind==BatteryKind.ExactPercent)return Percent+"%"; if(Kind==BatteryKind.DiscreteLevel)return LevelLabel; if(Category=="Gamepad"&&State==DeviceState.Online)return "已连接";return "—"; } }
+ public QueryOutcome Outcome=QueryOutcome.Unmatched;public int Percent, Level, LevelCount; public byte? NativeBatteryLevel; public string LevelLabel; public DateTime? ReadTimestamp; public bool Charging; public bool ConfirmedConnected;
+ internal Device Copy(){return (Device)MemberwiseClone();}
+ public string Status { get { if(State==DeviceState.Disconnected)return "未连接"; if(State==DeviceState.Sleeping||State==DeviceState.Error)return "状态未知"; if(State==DeviceState.Reading)return "读取中"; if(Kind==BatteryKind.EstimatedPercent)return Percent+"%";if(Kind==BatteryKind.ExactPercent)return Percent+"%"; if(Kind==BatteryKind.DiscreteLevel)return LevelLabel; if(Category=="Gamepad"&&State==DeviceState.Online)return "已连接";return "—"; } }
 }
-public class HidInterface { public AudioKind AudioType;public string ContainerId;public bool Audio;public string Path, Identity, Product; public ushort Vid,Pid,Page,Usage,Input,Output,Feature; public bool Bluetooth; public int? SystemBattery; }
+public class HidInterface { public AudioKind AudioType;public string ContainerId, BatteryNode;public bool Audio;public string Path, Identity, Product; public ushort Vid,Pid,Page,Usage,Input,Output,Feature; public bool Bluetooth; public int? SystemBattery; }
 static class Native {
  [StructLayout(LayoutKind.Sequential)] struct PropertyKey { public Guid guid; public uint id; }
  [DllImport("cfgmgr32.dll",CharSet=CharSet.Unicode)] static extern int CM_Get_DevNode_PropertyW(uint node,ref PropertyKey key,out uint type,byte[] data,ref uint size,uint flags);
@@ -56,11 +57,15 @@ static class Native {
  return live;
  }
  [DllImport("cfgmgr32.dll",CharSet=CharSet.Unicode)]static extern int CM_Locate_DevNodeW(out uint node,string id,uint flags);
+ internal static int? ReadSystemBattery(string instanceId) {
+ uint node;
+ return CM_Locate_DevNodeW(out node,instanceId,0)==0?SystemBattery(node):null;
+ }
  internal static string EndpointContainer(string endpointId){uint node;return CM_Locate_DevNodeW(out node,"SWD\\MMDEVAPI\\"+endpointId,0)==0?NodeContainer(node):null;}
  static string NodeContainer(uint node){var key=new PropertyKey{guid=new Guid("8c7ed206-3f8a-4827-b3ab-ae9e1faefc6c"),id=2};uint type;uint size=16;var bytes=new byte[16];if(CM_Get_DevNode_PropertyW(node,ref key,out type,bytes,ref size,0)!=0||type!=13)return null;var id=new Guid(bytes);return id==Guid.Empty||id==new Guid("00000000-0000-0000-ffff-ffffffffffff")?null:id.ToString("D");}
  static void AttachIdentity(HidInterface h,uint node){
  h.ContainerId=NodeContainer(node);
- for(int depth=0;depth<12;depth++){var sb=new StringBuilder(512);if(CM_Get_Device_ID(node,sb,512,0)!=0)break;string id=sb.ToString();h.SystemBattery=h.SystemBattery??SystemBattery(node);
+ for(int depth=0;depth<12;depth++){var sb=new StringBuilder(512);if(CM_Get_Device_ID(node,sb,512,0)!=0)break;string id=sb.ToString();if(!h.SystemBattery.HasValue){h.SystemBattery=SystemBattery(node);if(h.SystemBattery.HasValue)h.BatteryNode=id;}
  if(id.StartsWith("BTH",StringComparison.OrdinalIgnoreCase)){
  h.Bluetooth=true;if(string.IsNullOrEmpty(h.Identity))h.Identity=id;
  // The radio is not the headset's parent identity. Remote nodes may be siblings.
@@ -79,7 +84,7 @@ static class Native {
  var text=new StringBuilder(512);if(CM_Get_Device_ID(info.node,text,512,0)!=0)continue;string id=text.ToString();
  if(!id.StartsWith("BTH",StringComparison.OrdinalIgnoreCase)&&!id.StartsWith("USB\\",StringComparison.OrdinalIgnoreCase))continue;
  string container=NodeContainer(info.node);if(container==null)continue;
- nodes.Add(new HidInterface{Identity=id,ContainerId=container,Product=NodeName(info.node),SystemBattery=SystemBattery(info.node)});
+ nodes.Add(new HidInterface{Identity=id,ContainerId=container,Product=NodeName(info.node),SystemBattery=SystemBattery(info.node),BatteryNode=id});
  }}finally{SetupDiDestroyDeviceInfoList(set);}return nodes;
  }
  internal static List<HidInterface> EnumerateAudio(){
@@ -141,7 +146,7 @@ public class BatteryManager {
  var remote=same.FirstOrDefault(n=>n.Identity!=null&&(n.Identity.StartsWith("BTHENUM\\DEV_",StringComparison.OrdinalIgnoreCase)||n.Identity.StartsWith("BTHLE\\DEV_",StringComparison.OrdinalIgnoreCase)));
  if(remote!=null){h.Identity=remote.Identity;h.Bluetooth=true;if(!string.IsNullOrWhiteSpace(remote.Product))h.Product=remote.Product;}
  var battery=same.FirstOrDefault(n=>n.SystemBattery.HasValue);
- if(battery!=null)h.SystemBattery=h.SystemBattery??battery.SystemBattery;
+ if(battery!=null&&!h.SystemBattery.HasValue){h.SystemBattery=battery.SystemBattery;h.BatteryNode=battery.BatteryNode;}
  }return audio;
  }
  // Windows container evidence applies equally to mice, controllers, audio and keyboards.
@@ -167,37 +172,98 @@ public class BatteryManager {
  return h.Identity!=null&&classic.Any(address=>address.Length==12&&h.Identity.IndexOf("DEV_"+address+"\\",StringComparison.OrdinalIgnoreCase)>=0);
  }
 
- readonly SemaphoreSlim queries=new SemaphoreSlim(2);
-
- async Task ReadAndNotify(IBatteryProvider provider,Device device,HidInterface path,CancellationToken token,Action<Device> notify){await queries.WaitAsync(token);try{await provider.ReadAsync(device,path,token);}finally{queries.Release();device.ConfirmedConnected=device.Outcome==QueryOutcome.Success;device.State=device.ConfirmedConnected?DeviceState.Online:DeviceState.Sleeping;}notify(device);}
- public async Task<List<Device>> ScanAsync(CancellationToken token,Action<Device> discovered){
- var liveBluetooth=await Task.Run(()=>Native.ConnectedBluetooth(),token);var liveLe=await Native.ConnectedBluetoothLe(token);var all=await Task.Run(()=>Native.Enumerate(),token); all.AddRange(await Task.Run(()=>Native.EnumerateAudio(),token));
- var result=new List<Device>(); IBatteryProvider[] providers={new VgnKeyboardProvider(),new CompxMouseProvider()};var pending=new List<Task>();
- foreach(var group in all.GroupBy(h=>h.Identity)) {token.ThrowIfCancellationRequested();var items=group.ToList();var main=items.FirstOrDefault(h=>h.Audio)??items.FirstOrDefault(h=>h.Page==1&&(h.Usage==2||h.Usage==6||h.Usage==5));if(main==null)continue;
- var d=new Device{AudioType=main.AudioType,ContainerId=main.ContainerId,Id=group.Key,Name=DeviceNames.Friendly(main),Category=main.Audio?"Audio":main.Usage==6?"Keyboard":main.Usage==2?"Mouse":"Gamepad",Connection=items.Any(h=>h.Bluetooth)?"蓝牙":"USB"};
- if(main.Bluetooth&&!BluetoothIsConnected(main,liveBluetooth,liveLe))continue;var system=items.FirstOrDefault(h=>h.SystemBattery.HasValue);if(system!=null){d.Kind=BatteryKind.ExactPercent;d.Percent=system.SystemBattery.Value;d.Source="Windows 设备电池属性";d.Outcome=QueryOutcome.Success;d.ReadTimestamp=DateTime.Now;d.Reason="系统报告电量，测量时间未知，可能为缓存。";}var provider=providers.FirstOrDefault(p=>items.Any(p.CanHandle));var known=provider==null?null:items.First(provider.CanHandle);if(known!=null&&provider is VgnKeyboardProvider){d.Name="VGN V98Pro V2";d.Category="Keyboard";d.Connection="2.4G";}
- if(provider is CompxMouseProvider){d.Category="Mouse";d.Connection=DeviceNames.IsConfirmedMouse(known)?"2.4G":"连接方式未知";d.Name="Dragonfly 3 Master+";}
+ internal async Task<List<BatteryTarget>> DiscoverAsync(CancellationToken token) {
+ var classic=Native.ConnectedBluetooth();
+ var le=await Native.ConnectedBluetoothLe(token).ConfigureAwait(false);
+ var all=Native.Enumerate();
+ all.AddRange(Native.EnumerateAudio());
+ var result=new List<BatteryTarget>();
+ IBatteryProvider[] providers={new VgnKeyboardProvider(),new CompxMouseProvider()};
+ foreach(var group in all.GroupBy(h=>h.Identity)){
+ token.ThrowIfCancellationRequested();
+ var items=group.ToList();
+ var main=items.FirstOrDefault(h=>h.Audio)??items.FirstOrDefault(h=>h.Page==1&&(h.Usage==2||h.Usage==6||h.Usage==5));
+ if(main==null||main.Bluetooth&&!BluetoothIsConnected(main,classic,le)||
+    items.Any(h=>h.Path.IndexOf("&ig_",StringComparison.OrdinalIgnoreCase)>=0))continue;
+ var d=new Device{AudioType=main.AudioType,ContainerId=main.ContainerId,Id=group.Key,
+ Name=DeviceNames.Friendly(main),Category=main.Audio?"Audio":main.Usage==6?"Keyboard":main.Usage==2?"Mouse":"Gamepad",
+ Connection=items.Any(h=>h.Bluetooth)?"蓝牙":"USB"};
+ var system=items.FirstOrDefault(h=>h.SystemBattery.HasValue);
+ var provider=providers.FirstOrDefault(p=>items.Any(p.CanHandle));
+ var known=provider==null?null:items.First(provider.CanHandle);
+ if(provider is VgnKeyboardProvider){d.Name="VGN V98Pro V2";d.Category="Keyboard";d.Connection="2.4G";}
+ if(provider is CompxMouseProvider){d.Name="Dragonfly 3 Master+";d.Category="Mouse";d.Connection=DeviceNames.IsConfirmedMouse(known)?"2.4G":"连接方式未知";}
  if(d.Category=="Keyboard"){
  var unified=DeviceNames.KeyboardIdentity(d.Id);
  if(unified!=d.Id){d.Id=unified;d.Name="VGN V98Pro V2";}
  }
- // An XInput interface is represented by its slot until physical correlation is available.
- if(items.Any(h=>h.Path.IndexOf("&ig_",StringComparison.OrdinalIgnoreCase)>=0))continue;
- d.ConfirmedConnected=known==null&&(main.Bluetooth||d.Connection=="USB");if(known!=null)d.State=DeviceState.Reading;result.Add(d);discovered(d);if(known!=null)pending.Add(ReadAndNotify(provider,d,known,token,discovered));
+ d.ConfirmedConnected=known==null&&(main.Bluetooth||d.Connection=="USB");
+ var target=new BatteryTarget(group.Key,d);
+ if(known!=null){
+ target.SourceKey=known.Path;
+ target.Read=async (device,cancellation)=>{
+ await provider.ReadAsync(device,known,cancellation).ConfigureAwait(false);
+ device.ConfirmedConnected=device.Outcome==QueryOutcome.Success;
+ device.State=device.ConfirmedConnected?DeviceState.Online:DeviceState.Error;
+ };
+ }else if(system!=null){
+ target.SourceKey=system.BatteryNode;
+ target.Read=(device,cancellation)=>{
+ ApplySystemBattery(device,Native.ReadSystemBattery(system.BatteryNode));
+ return Task.FromResult(0);
+ };
  }
- var slots=new uint[4];for(uint i=0;i<4;i++)slots[i]=Native.XInputGetState(i,new byte[16]); for(uint slot=0;slot<4;slot++){Native.XBattery battery;try{uint state=slots[slot];if(state!=0){ProtocolLog.Add("XInput slot="+slot+" state="+state);continue;}var physical=all.Where(h=>h.Page==1&&h.Usage==5).GroupBy(h=>h.Identity).ToList();var linked=physical.Count==1&&slots.Count(code=>code==0)==1?physical[0].First():null;var d=new Device{ContainerId=linked==null?null:linked.ContainerId,Id=linked==null?"xinput:"+slot:linked.Identity,Name="XInput 手柄 "+(slot+1),Category="Gamepad",Source="XInput"};d.ConfirmedConnected=true;if(linked!=null){d.Name=DeviceNames.Friendly(linked);if(DeviceNames.IsConfirmedDirewolf(linked))d.Connection="2.4G";}ProtocolLog.Add("XInput slot="+slot+" state=0");if(Native.XInputGetBatteryInformation(slot,0,out battery)==0){ProtocolLog.Add("XInput battery type="+battery.Type+" level="+battery.Level);if(battery.Type==1){d.Outcome=QueryOutcome.NoBatteryChannel;d.Kind=BatteryKind.ExternalPowerOnly;d.Reason="XInput 只报告 Wired 供电类型，不代表实体连接方式，也不代表满电";}else if((battery.Type==2||battery.Type==3)&&battery.Level<=3){d.Kind=BatteryKind.DiscreteLevel;d.LevelCount=4;d.Level=new[]{0,1,2,4}[battery.Level];d.LevelLabel=new[]{"已耗尽","电量低","电量中等","电量充足"}[battery.Level];d.Freshness=Freshness.Current;d.ReadTimestamp=DateTime.Now;}}result.Add(d);discovered(d);}catch(DllNotFoundException){break;}}
- await Task.WhenAll(pending);result=SelectSnapshot(result);return result.OrderBy(d=>d.Category=="Keyboard"?0:d.Category=="Mouse"?1:d.Category=="Gamepad"?2:3).ThenBy(d=>d.Id).ToList();
+ result.Add(target);
+ }
+ DiscoverControllers(all,result);
+ return result;
+ }
+
+ static void ApplySystemBattery(Device d,int? percent){
+ if(!percent.HasValue)return;
+ d.Kind=BatteryKind.ExactPercent;
+ d.Percent=percent.Value;
+ d.Source="Windows 设备电池属性";
+ d.Outcome=QueryOutcome.Success;
+ d.ReadTimestamp=DateTime.Now;
+ d.Reason="系统报告电量，测量时间未知，可能为缓存。";
+ }
+
+ static void DiscoverControllers(List<HidInterface> all,List<BatteryTarget> result){
+ var connected=new List<uint>();
+ try{for(uint slot=0;slot<4;slot++)if(Native.XInputGetState(slot,new byte[16])==0)connected.Add(slot);}
+ catch(DllNotFoundException){return;}
+ catch(EntryPointNotFoundException){return;}
+ var physical=all.Where(h=>h.Page==1&&h.Usage==5).GroupBy(h=>h.Identity).ToList();
+ var linked=physical.Count==1&&connected.Count==1?physical[0].First():null;
+ foreach(var slot in connected){
+ string key="xinput:"+slot;
+ var d=new Device{ContainerId=linked==null?null:linked.ContainerId,Id=linked==null?key:linked.Identity,
+ Name=linked==null?"XInput 手柄 "+(slot+1):DeviceNames.Friendly(linked),Category="Gamepad",Source="XInput",
+ ConfirmedConnected=true};
+ if(DeviceNames.IsConfirmedDirewolf(linked))d.Connection="2.4G";
+ result.Add(new BatteryTarget(key,d){
+ SourceKey=linked==null?key:linked.Identity,
+ Read=(device,cancellation)=>{ReadController(slot,device);return Task.FromResult(0);}
+ });
+ }
+ }
+
+ static void ReadController(uint slot,Device d){
+ if(Native.XInputGetState(slot,new byte[16])!=0){d.State=DeviceState.Disconnected;return;}
+ Native.XBattery battery;
+ if(Native.XInputGetBatteryInformation(slot,0,out battery)!=0)return;
+ if(battery.Type==0){d.State=DeviceState.Disconnected;return;}
+ if(battery.Type==1){
+ d.Outcome=QueryOutcome.NoBatteryChannel;d.Kind=BatteryKind.ExternalPowerOnly;
+ d.Reason="XInput 只报告 Wired 供电类型，不代表实体连接方式，也不代表满电";
+ }else if(battery.Type==2||battery.Type==3){
+ if(battery.Level>3){d.Outcome=QueryOutcome.InvalidReply;return;}
+ d.Kind=BatteryKind.DiscreteLevel;d.NativeBatteryLevel=battery.Level;
+ d.LevelCount=4;d.Level=new[]{0,1,2,4}[battery.Level];
+ d.LevelLabel=new[]{"已耗尽","电量低","电量中等","电量充足"}[battery.Level];
+ d.Freshness=Freshness.Current;d.ReadTimestamp=DateTime.Now;d.Outcome=QueryOutcome.Success;
+ }else d.Outcome=QueryOutcome.NoBatteryChannel;
  }
 }
 }
-
-
-
-
-
-
-
-
-
-
-

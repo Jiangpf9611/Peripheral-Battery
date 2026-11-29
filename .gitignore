@@ -19,3 +19,4 @@ __pycache__/
 devices.tsv
 .env
 .env.*
+src/assets/PeriBatt-tray.ico

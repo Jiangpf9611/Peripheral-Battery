@@ -1,4 +1,4 @@
-﻿# Rebuild the approved logo at icon sizes; only remove the white exterior.
+# Rebuild the approved logo at icon sizes; only remove the white exterior.
 from PIL import Image
 from pathlib import Path
 from collections import deque
@@ -15,3 +15,6 @@ im=im.crop(im.getbbox());Path('src/assets').mkdir(exist_ok=True);im.save('src/as
 with Image.open('src/assets/PeriBatt.ico') as ico:
     window_icon=ico.ico.getimage((32,32))
     window_icon.save('src/assets/PeriBatt-window.ico',sizes=[(32,32)])
+
+# Windows scales the nearest approved-logo size for the notification area.
+im.save('src/assets/PeriBatt-tray.ico',sizes=[(16,16),(20,20),(24,24),(32,32)])
