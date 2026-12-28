@@ -91,8 +91,10 @@ sealed class BatteryMonitor {
  var copies=targets.Where(t=>t.Sample!=null&&t.Sample.State!=DeviceState.Disconnected)
  .ToDictionary(t=>t.Sample,t=>t.Sample.Copy());
  var devices=BatteryManager.SelectSnapshot(copies.Values);
- var fresh=new HashSet<Device>(readings.Where(copies.ContainsKey).Select(d=>copies[d]));
- return new BatterySnapshot{Devices=devices,Readings=devices.Where(fresh.Contains).ToList(),Next=targets.Min(t=>t.Due)};
+ // Device rows are collapsed by physical identity for display. Alerts must still
+ // inspect every source that succeeded this cycle, including a non-winning alias.
+ var fresh=readings.Where(copies.ContainsKey).Select(d=>copies[d]).ToList();
+ return new BatterySnapshot{Devices=devices,Readings=fresh,Next=targets.Min(t=>t.Due)};
  }
 }
 
@@ -101,12 +103,12 @@ static class BatteryPolicy {
  static readonly TimeSpan NormalInterval=TimeSpan.FromHours(5);
  static readonly TimeSpan MidInterval=TimeSpan.FromHours(1);
  static readonly TimeSpan LowInterval=TimeSpan.FromMinutes(5);
- const int MidThreshold=20,LowThreshold=15;
+ const int MidThreshold=20,AlertThreshold=20;
  static bool HasPercent(Device d){
  return d.Kind==BatteryKind.ExactPercent||d.Kind==BatteryKind.EstimatedPercent;
  }
  public static TimeSpan PercentInterval(double value){
- return value>MidThreshold?NormalInterval:value>LowThreshold?MidInterval:LowInterval;
+ return value>MidThreshold?NormalInterval:MidInterval;
  }
  public static TimeSpan? Interval(Device d){
  if(d.Outcome!=QueryOutcome.Success||d.State!=DeviceState.Online)return null;
@@ -115,7 +117,7 @@ static class BatteryPolicy {
  return d.NativeBatteryLevel.Value>=2?NormalInterval:LowInterval;
  return null;
  }
- public static bool LowPercent(double value){return value<=LowThreshold;}
+ public static bool LowPercent(double value){return value<=AlertThreshold;}
  public static bool Low(Device d){
  return HasPercent(d)&&LowPercent(d.Percent)||
  d.Kind==BatteryKind.DiscreteLevel&&d.NativeBatteryLevel==1;

@@ -10,9 +10,9 @@ using System.Runtime.InteropServices;
 [assembly:System.Reflection.AssemblyTitle("Peripheral-Battery·外设电量")]
 [assembly:System.Reflection.AssemblyProduct("外设电量")]
 [assembly:System.Reflection.AssemblyCopyright("风车车")]
-[assembly:System.Reflection.AssemblyVersion("2.4.4.0")]
-[assembly:System.Reflection.AssemblyFileVersion("2.4.4.0")]
-[assembly:System.Reflection.AssemblyInformationalVersion("2.4.4")]
+[assembly:System.Reflection.AssemblyVersion("2.4.5.0")]
+[assembly:System.Reflection.AssemblyFileVersion("2.4.5.0")]
+[assembly:System.Reflection.AssemblyInformationalVersion("2.4.5")]
 namespace PeriBatt {
 static class Autostart {
  const string Key=@"Software\Microsoft\Windows\CurrentVersion\Run";const string Name="PeriBatt";

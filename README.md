@@ -2,7 +2,7 @@
 
 轻量的 Windows 外设电量查看工具。打开即检测，点击刷新更新，关闭后继续在托盘监测。
 
-当前源码版本：**V2.4.4** · Windows 10/11 x64 · C# / WinForms / .NET Framework 4.8
+当前源码版本：**V2.4.5** · Windows 10/11 x64 · C# / WinForms / .NET Framework 4.8
 
 ## 功能
 
@@ -19,7 +19,7 @@
 
 ## 使用方法
 
-1. 从 [V2.4.4 发布页](https://github.com/Jiangpf9611/Peripheral-Battery/releases/tag/v2.4.4) 下载 [PeriBatt.exe](https://github.com/Jiangpf9611/Peripheral-Battery/releases/download/v2.4.4/PeriBatt.exe)，或按下文从源码构建。
+1. 从 [V2.4.5 发布页](https://github.com/Jiangpf9611/Peripheral-Battery/releases/tag/v2.4.5) 下载 [PeriBatt.exe](https://github.com/Jiangpf9611/Peripheral-Battery/releases/download/v2.4.5/PeriBatt.exe)，或按下文从源码构建。
 2. 将程序放在固定位置，双击打开；窗口启动及首次检测完成后在屏幕工作区居中，电量条直接显示读数。手动拖动后刷新保留位置。
 3. 接入、唤醒或切换设备后，点击右上角刷新按钮重新检测。
 4. 按需开启“开机自启”，它会在当前用户登录时直接进入托盘。移动 EXE 后，请重新设置自启路径。

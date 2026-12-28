@@ -31,7 +31,7 @@ sealed class HidTransport:IDisposable {
 public static class BatteryParsers {
  public static int MouseVoltagePercent(int millivolts,bool charging){int[] curve={3050,3420,3480,3540,3600,3660,3720,3760,3800,3840,3880,3920,3940,3960,3980,4000,4020,4040,4060,4080,4110};if(millivolts<curve[0]||millivolts>4500)return -1;if(millivolts>=curve[curve.Length-1])return charging?99:100;int upper=Array.FindIndex(curve,v=>v>millivolts);double value=(upper-1)*5+(millivolts-curve[upper-1])*5.0/(curve[upper]-curve[upper-1]);if(value==0||value==15)value++;return (int)Math.Floor(value+0.5);}
  public static bool CalibratedMouse(byte[] r,out int p,out bool c){if(!Compx(r,out p,out c))return false;int mv=(r[8]<<8)|r[9];p=MouseVoltagePercent(mv,c);ProtocolLog.Add("MOUSE raw="+r[6]+" voltage="+mv+"mV calibrated="+p);return p>=0;}
- public static bool Keyboard(byte[] r,out int percent,out bool charging){percent=0;charging=false;if(r==null||r.Length!=64||r[0]!=4||r[1]!=0||r[2]!=0||r[3]!=0x1a||r[4]!=6||r[8]>100)return false;percent=r[8];charging=r[9]!=0;return true;}
+ public static bool Keyboard(byte[] r,out int percent,out bool charging){percent=0;charging=false;if(r==null||r.Length!=64||r[0]!=4||r[1]!=0||r[2]!=0||r[3]!=0x1a||r[4]!=6||r[8]>100)return false;percent=r[8];charging=r[9]==1;return true;}
  public static bool Compx(byte[] r,out int percent,out bool charging){percent=0;charging=false;if(r==null||r.Length!=17||r[0]!=8||r[1]!=4||r.Sum(b=>(int)b)%256!=0x55||r[5]!=2||r[6]>100)return false;percent=r[6];charging=r[7]==1;return true;}
 }
 public abstract class QueryProvider:IBatteryProvider {
