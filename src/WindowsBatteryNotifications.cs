@@ -28,7 +28,10 @@ sealed class WindowsBatteryNotifications {
  public bool Notify(string message){
  try{
  if(notifier==null)Register();
- if(IsDisabled())return false;
+ if(IsDisabled()){
+ AppDiagnostics.Write("Windows 应用通知已关闭，改用托盘通知",null);
+ return showBalloon(message);
+ }
  var xml=new XmlDocument();
  xml.LoadXml("<toast><visual><binding template='ToastGeneric'><text/><text/><image placement='appLogoOverride'/></binding></visual></toast>");
  var text=xml.GetElementsByTagName("text");
